@@ -289,6 +289,75 @@
   };
 
   // ============================================
+  // SAVED POSTS SCANNER
+  // ============================================
+  const Scanner = {
+    getSavedPostLinks() {
+      const links = document.querySelectorAll('a[href*="/feed/update/"], a[href*="/posts/"]');
+      const postLinks = [];
+      const seenUrls = new Set();
+
+      for (const link of links) {
+        const href = link.getAttribute('href');
+        if (!href) continue;
+
+        const fullUrl = href.startsWith('http') ? href : 'https://www.linkedin.com' + href;
+
+        if (seenUrls.has(fullUrl)) continue;
+        if (!fullUrl.includes('/feed/update/') && !fullUrl.includes('/posts/')) continue;
+
+        seenUrls.add(fullUrl);
+
+        const activityMatch = fullUrl.match(/activity[:%3A](\d+)/);
+        const postsMatch = fullUrl.match(/\/posts\/([^/?]+)/);
+        const postId = activityMatch?.[1] || postsMatch?.[1] || null;
+
+        if (postId) {
+          postLinks.push({ url: fullUrl, id: postId });
+        }
+      }
+
+      return postLinks;
+    },
+
+    async scrollToLoadMore(maxScrolls = 50) {
+      log('Scrolling to load all saved posts...');
+      let lastHeight = 0;
+      let scrollCount = 0;
+
+      while (scrollCount < maxScrolls) {
+        window.scrollTo(0, document.body.scrollHeight);
+        await sleep(1500);
+
+        const newHeight = document.body.scrollHeight;
+        if (newHeight === lastHeight) {
+          await sleep(2000);
+          window.scrollTo(0, document.body.scrollHeight);
+          await sleep(1500);
+          if (document.body.scrollHeight === newHeight) {
+            break;
+          }
+        }
+
+        lastHeight = newHeight;
+        scrollCount++;
+
+        if (scrollCount % 10 === 0) {
+          log(`Scrolled ${scrollCount} times, found ${this.getSavedPostLinks().length} posts so far...`);
+        }
+      }
+
+      const allPosts = this.getSavedPostLinks();
+      log(`Finished scrolling. Found ${allPosts.length} total saved posts.`);
+      return allPosts;
+    },
+
+    getUncapturedPosts(allPosts) {
+      return allPosts.filter(post => !state.capturedPostIds.has(post.id));
+    }
+  };
+
+  // ============================================
   // EXPORTS (attach to window for console access)
   // ============================================
   window.LinkedInSaver = {
