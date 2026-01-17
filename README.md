@@ -125,41 +125,52 @@ Posts are saved as JSON with this structure:
 }
 ```
 
-## Headless Console Script
+## Headless Scraper (Puppeteer)
 
-For users who prefer not to install a browser extension, there's a standalone console script that captures all your saved posts automatically.
+For bulk capture of all your saved posts without installing an extension. Uses your system Chrome with human-like behavior to avoid LinkedIn's automation detection.
+
+### Why This Approach?
+
+LinkedIn aggressively detects and blocks automation tools. This scraper avoids detection by:
+
+- **Using your real Chrome** - Same fingerprint, cookies, and session as your normal browsing
+- **Human-like delays** - Random 8-15 second waits between actions
+- **No headless mode** - Runs in a visible browser window (headless browsers are easily detected)
+- **Session limits** - Processes 250 posts max per session to mimic organic behavior
+- **Separate profile** - Uses its own Chrome profile so your main Chrome can stay open
 
 ### Setup
 
-1. Go to [linkedin.com/my-items/saved-posts/](https://www.linkedin.com/my-items/saved-posts/)
-2. Open DevTools (Cmd+Option+J on Mac, Ctrl+Shift+J on Windows)
-3. Copy and paste the entire contents of `headless/linkedin-saver.js` into the console
-4. Press Enter to load the script
-
-### Commands
-
-```javascript
-LinkedInSaver.start()    // Begin/resume capturing posts
-LinkedInSaver.stop()     // Pause after current post
-LinkedInSaver.progress() // Show capture statistics
-LinkedInSaver.download() // Export captured posts as JSON
-LinkedInSaver.reset()    // Clear all data and start fresh
+```bash
+cd headless
+npm install
+npm start
 ```
 
-### How It Works
-
-1. The script scrolls through your saved posts page to load all posts
-2. For each uncaptured post, it navigates to the post page and extracts data
-3. Progress is saved to localStorage, so you can close the tab and resume later
-4. A visual overlay shows capture progress in the top-right corner
-5. Human-like delays (8-15 seconds) between captures to avoid rate limiting
+First run: Log in to LinkedIn when the browser opens. Your login is saved for future runs.
 
 ### Features
 
-- **Resumable**: Progress is saved automatically, resume anytime with `start()`
-- **Session limits**: Processes up to 250 posts per session to avoid issues
-- **Engagement bait detection**: Automatically skips comments on low-value posts
-- **Visual progress**: Floating overlay shows current status and capture count
+- **Resumable** - Progress saved to `state.json`, resume anytime
+- **Expands all comments** - Clicks "Load more" to capture all comments
+- **Fetches linked articles** - Downloads full text content of shared articles
+- **Downloads documents** - Saves PDFs and other attachments to `assets/`
+- **Engagement bait detection** - Skips comments on "comment X to get Y" posts
+- **12-month cutoff** - Stops at posts older than a year (configurable)
+
+### Output
+
+```
+headless/
+├── linkedin-saved-posts.json   # All captured posts
+├── state.json                  # Progress tracker (for resumption)
+└── assets/                     # Downloaded documents
+```
+
+### Commands
+
+- `npm start` - Begin/resume capturing
+- `Ctrl+C` - Stop (progress is auto-saved)
 
 ## Privacy
 

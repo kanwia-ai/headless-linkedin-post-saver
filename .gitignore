@@ -1,0 +1,5 @@
+node_modules
+headless/chrome-profile/
+headless/state.json
+headless/linkedin-saved-posts.json
+headless/assets/

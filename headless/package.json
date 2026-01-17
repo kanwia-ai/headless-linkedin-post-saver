@@ -1,0 +1,14 @@
+{
+  "name": "linkedin-scraper",
+  "version": "1.0.0",
+  "description": "Puppeteer-based LinkedIn saved posts scraper with stealth",
+  "type": "module",
+  "scripts": {
+    "start": "node scraper.mjs"
+  },
+  "dependencies": {
+    "puppeteer": "^21.6.1",
+    "puppeteer-extra": "^3.3.6",
+    "puppeteer-extra-plugin-stealth": "^2.11.2"
+  }
+}
