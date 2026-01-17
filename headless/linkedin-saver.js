@@ -27,7 +27,8 @@
     DELAY_MAX: 15000,
     POSTS_PER_SESSION: 250,
     STORAGE_KEY: 'linkedin_post_saver',
-    VERSION: '1.0.0'
+    MAX_AGE_MONTHS: 12,  // Stop capturing posts older than this
+    VERSION: '1.0.1'
   };
 
   // Engagement bait patterns - skip comments for these
@@ -69,6 +70,36 @@
   function isEngagementBait(content) {
     if (!content) return false;
     return ENGAGEMENT_BAIT_PATTERNS.some(pattern => pattern.test(content));
+  }
+
+  function isPostTooOld(dateStr) {
+    if (!dateStr) return false;  // If no date, don't skip
+
+    // Parse relative dates like "1y", "2mo", "3w", "4d", "5h"
+    const match = dateStr.match(/^(\d+)(y|mo|w|d|h|m|s)/i);
+    if (!match) {
+      // Try parsing as ISO date
+      const date = new Date(dateStr);
+      if (!isNaN(date.getTime())) {
+        const monthsAgo = (Date.now() - date.getTime()) / (1000 * 60 * 60 * 24 * 30);
+        return monthsAgo > CONFIG.MAX_AGE_MONTHS;
+      }
+      return false;
+    }
+
+    const value = parseInt(match[1]);
+    const unit = match[2].toLowerCase();
+
+    let months = 0;
+    switch (unit) {
+      case 'y': months = value * 12; break;
+      case 'mo': months = value; break;
+      case 'w': months = value / 4; break;
+      case 'd': months = value / 30; break;
+      default: months = 0;  // hours, minutes, seconds are recent
+    }
+
+    return months > CONFIG.MAX_AGE_MONTHS;
   }
 
   // ============================================
@@ -461,6 +492,16 @@
 
       try {
         const postData = Extractor.extractPost();
+
+        // Check if post is too old (beyond MAX_AGE_MONTHS)
+        if (isPostTooOld(postData.postedDate)) {
+          log(`Post is older than ${CONFIG.MAX_AGE_MONTHS} months (${postData.postedDate}). Stopping capture.`);
+          updateOverlay(`Reached ${CONFIG.MAX_AGE_MONTHS}-month limit. Done!`);
+          state.isRunning = false;
+          saveState();
+          setTimeout(hideOverlay, 5000);
+          return;
+        }
 
         if (postData.content || postData.author.name) {
           state.posts.push(postData);
