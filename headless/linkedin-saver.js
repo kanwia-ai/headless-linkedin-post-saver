@@ -378,15 +378,20 @@
       state.isRunning = true;
       state.sessionCount = 0;
       log('Starting capture...');
+      showProgressOverlay();
+      updateOverlay('Scanning saved posts...');
 
       const allPosts = await Scanner.scrollToLoadMore();
 
       this.postsToProcess = Scanner.getUncapturedPosts(allPosts);
       log(`Found ${this.postsToProcess.length} uncaptured posts (${state.capturedPostIds.size} already captured)`);
+      updateOverlay(`Found ${this.postsToProcess.length} posts to capture`);
 
       if (this.postsToProcess.length === 0) {
         log('All posts already captured!');
         state.isRunning = false;
+        updateOverlay('All posts already captured!');
+        setTimeout(hideOverlay, 3000);
         return;
       }
 
@@ -396,6 +401,7 @@
     async processNextPost() {
       if (!state.isRunning) {
         log('Stopped.');
+        hideOverlay();
         return;
       }
 
@@ -403,6 +409,7 @@
         log(`Session limit reached (${CONFIG.POSTS_PER_SESSION} posts). Run LinkedInSaver.start() again to continue.`);
         state.isRunning = false;
         saveState();
+        updateOverlay('Session limit reached. Run start() to continue.');
         return;
       }
 
@@ -410,18 +417,24 @@
         log('All posts captured!');
         state.isRunning = false;
         saveState();
+        updateOverlay('All posts captured!');
+        setTimeout(hideOverlay, 3000);
         return;
       }
 
       const post = this.postsToProcess.shift();
       state.sessionCount++;
 
-      log(`Processing ${state.sessionCount}/${Math.min(this.postsToProcess.length + state.sessionCount, CONFIG.POSTS_PER_SESSION)}: ${post.id}`);
+      const progressText = `Processing ${state.sessionCount}/${Math.min(this.postsToProcess.length + state.sessionCount, CONFIG.POSTS_PER_SESSION)}`;
+      log(`${progressText}: ${post.id}`);
+      updateOverlay(progressText);
 
       window.location.href = post.url;
     },
 
     async captureCurrentPost() {
+      showProgressOverlay();
+      updateOverlay('Extracting post...');
       await sleep(2000);
 
       const url = window.location.href;
@@ -442,18 +455,22 @@
             ? 'comments skipped - engagement bait'
             : `${postData.comments.length} comments`;
           log(`Captured: "${postData.content?.substring(0, 50)}..." (${commentInfo})`);
+          updateOverlay(`Captured post (${state.posts.length} total)`);
         } else {
           log(`Could not extract post content, skipping`);
+          updateOverlay('Could not extract, skipping...');
         }
 
         saveState();
 
       } catch (e) {
         log(`Error extracting post: ${e.message}`);
+        updateOverlay('Error extracting post');
       }
 
       const delay = randomDelay();
       log(`Waiting ${(delay/1000).toFixed(1)}s...`);
+      updateOverlay(`Waiting ${(delay/1000).toFixed(0)}s...`);
       await sleep(delay);
 
       window.location.href = this.savedPostsUrl;
@@ -463,6 +480,7 @@
       state.isRunning = false;
       saveState();
       log('Stopping after current post...');
+      hideOverlay();
     }
   };
 
@@ -514,6 +532,53 @@
     URL.revokeObjectURL(url);
 
     log(`Downloaded ${state.posts.length} posts`);
+  }
+
+  // ============================================
+  // PROGRESS OVERLAY
+  // ============================================
+  function showProgressOverlay() {
+    const existing = document.getElementById('li-saver-overlay');
+    if (existing) existing.remove();
+
+    const overlay = document.createElement('div');
+    overlay.id = 'li-saver-overlay';
+    overlay.style.cssText = `
+      position: fixed;
+      top: 10px;
+      right: 10px;
+      background: #1a1a2e;
+      color: #eee;
+      padding: 15px 20px;
+      border-radius: 8px;
+      font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+      font-size: 14px;
+      z-index: 999999;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.3);
+      min-width: 200px;
+    `;
+
+    overlay.innerHTML = `
+      <div style="font-weight: bold; margin-bottom: 8px;">LinkedIn Saver</div>
+      <div id="li-saver-status">Initializing...</div>
+      <div style="margin-top: 8px; font-size: 12px; color: #888;">
+        Captured: <span id="li-saver-count">0</span>
+      </div>
+    `;
+
+    document.body.appendChild(overlay);
+  }
+
+  function updateOverlay(status) {
+    const statusEl = document.getElementById('li-saver-status');
+    const countEl = document.getElementById('li-saver-count');
+    if (statusEl) statusEl.textContent = status;
+    if (countEl) countEl.textContent = state.posts.length;
+  }
+
+  function hideOverlay() {
+    const overlay = document.getElementById('li-saver-overlay');
+    if (overlay) overlay.remove();
   }
 
   // ============================================
