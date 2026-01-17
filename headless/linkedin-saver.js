@@ -487,6 +487,36 @@
   }
 
   // ============================================
+  // EXPORT
+  // ============================================
+  function downloadPosts() {
+    if (state.posts.length === 0) {
+      log('No posts to download');
+      return;
+    }
+
+    const data = {
+      exportedAt: new Date().toISOString(),
+      version: CONFIG.VERSION,
+      totalPosts: state.posts.length,
+      posts: state.posts
+    };
+
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `linkedin-saved-posts-${new Date().toISOString().split('T')[0]}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+
+    log(`Downloaded ${state.posts.length} posts`);
+  }
+
+  // ============================================
   // EXPORTS (attach to window for console access)
   // ============================================
   window.LinkedInSaver = {
@@ -499,7 +529,7 @@
       return { posts: state.posts.length, ids: state.capturedPostIds.size, running: state.isRunning };
     },
     reset: resetState,
-    download: () => log('downloadPosts not yet implemented'),
+    download: downloadPosts,
     version: CONFIG.VERSION
   };
 
