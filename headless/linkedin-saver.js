@@ -57,13 +57,65 @@
   }
 
   // ============================================
+  // STATE PERSISTENCE
+  // ============================================
+  function saveState() {
+    const serializable = {
+      capturedPostIds: Array.from(state.capturedPostIds),
+      posts: state.posts,
+      currentIndex: state.currentIndex,
+      lastActivity: new Date().toISOString()
+    };
+    localStorage.setItem(CONFIG.STORAGE_KEY, JSON.stringify(serializable));
+    log(`State saved: ${state.posts.length} posts captured`);
+  }
+
+  function loadState() {
+    const saved = localStorage.getItem(CONFIG.STORAGE_KEY);
+    if (saved) {
+      try {
+        const parsed = JSON.parse(saved);
+        state.capturedPostIds = new Set(parsed.capturedPostIds || []);
+        state.posts = parsed.posts || [];
+        state.currentIndex = parsed.currentIndex || 0;
+        log(`Loaded previous state: ${state.posts.length} posts, last active ${parsed.lastActivity}`);
+        return true;
+      } catch (e) {
+        log('Failed to parse saved state, starting fresh');
+        return false;
+      }
+    }
+    log('No previous state found, starting fresh');
+    return false;
+  }
+
+  function resetState() {
+    state = {
+      capturedPostIds: new Set(),
+      posts: [],
+      isRunning: false,
+      currentIndex: 0,
+      sessionCount: 0
+    };
+    localStorage.removeItem(CONFIG.STORAGE_KEY);
+    log('State reset');
+  }
+
+  // Load state on initialization
+  loadState();
+
+  // ============================================
   // EXPORTS (attach to window for console access)
   // ============================================
   window.LinkedInSaver = {
     start: () => log('startCapture not yet implemented'),
     stop: () => log('stopCapture not yet implemented'),
-    progress: () => log('getProgress not yet implemented'),
-    reset: () => log('resetProgress not yet implemented'),
+    progress: () => {
+      log(`Captured: ${state.posts.length} posts`);
+      log(`Unique IDs: ${state.capturedPostIds.size}`);
+      return { posts: state.posts.length, ids: state.capturedPostIds.size };
+    },
+    reset: resetState,
     download: () => log('downloadPosts not yet implemented'),
     version: CONFIG.VERSION
   };
