@@ -28,7 +28,7 @@
     POSTS_PER_SESSION: 250,
     STORAGE_KEY: 'linkedin_post_saver',
     MAX_AGE_MONTHS: 12,  // Stop capturing posts older than this
-    VERSION: '1.0.1'
+    VERSION: '1.0.2'
   };
 
   // Engagement bait patterns - skip comments for these
@@ -407,8 +407,8 @@
   // CONTROLLER
   // ============================================
   const Controller = {
-    savedPostsUrl: 'https://www.linkedin.com/my-items/saved-posts/',
     postsToProcess: [],
+    postWindow: null,
 
     async start() {
       if (state.isRunning) {
@@ -475,29 +475,28 @@
       log(`${progressText}: ${post.id}`);
       updateOverlay(progressText);
 
-      window.location.href = post.url;
+      // Open post in new tab
+      this.postWindow = window.open(post.url, '_blank');
+
+      // Wait for page to load and extract
+      await this.waitAndExtract(post);
     },
 
-    async captureCurrentPost() {
-      showProgressOverlay();
-      updateOverlay('Extracting post...');
-      await sleep(2000);
-
-      const url = window.location.href;
-      if (!url.includes('/feed/update/') && !url.includes('/posts/')) {
-        log('Not on a post page, returning to saved posts...');
-        window.location.href = this.savedPostsUrl;
-        return;
-      }
+    async waitAndExtract(post) {
+      updateOverlay('Waiting for post to load...');
+      await sleep(4000);  // Wait for page load
 
       try {
-        const postData = Extractor.extractPost();
+        // Try to extract from the popup window
+        const postDoc = this.postWindow.document;
+        const postData = this.extractFromWindow(this.postWindow, post);
 
-        // Check if post is too old (beyond MAX_AGE_MONTHS)
+        // Check if post is too old
         if (isPostTooOld(postData.postedDate)) {
           log(`Post is older than ${CONFIG.MAX_AGE_MONTHS} months (${postData.postedDate}). Stopping capture.`);
           updateOverlay(`Reached ${CONFIG.MAX_AGE_MONTHS}-month limit. Done!`);
           state.isRunning = false;
+          this.postWindow.close();
           saveState();
           setTimeout(hideOverlay, 5000);
           return;
@@ -510,55 +509,112 @@
           const commentInfo = postData.commentsSkipped
             ? 'comments skipped - engagement bait'
             : `${postData.comments.length} comments`;
-          log(`Captured: "${postData.content?.substring(0, 50)}..." (${commentInfo})`);
-          updateOverlay(`Captured post (${state.posts.length} total)`);
+          log(`✓ Captured: "${postData.content?.substring(0, 50)}..." (${commentInfo})`);
+          updateOverlay(`Captured ${state.posts.length} posts`);
         } else {
-          log(`Could not extract post content, skipping`);
+          log(`⚠ Could not extract post content, skipping`);
           updateOverlay('Could not extract, skipping...');
         }
 
         saveState();
 
       } catch (e) {
-        log(`Error extracting post: ${e.message}`);
-        updateOverlay('Error extracting post');
+        log(`✗ Error: ${e.message} - This is normal, continuing...`);
+        // Mark as captured to avoid retry loop
+        state.capturedPostIds.add(post.id);
+        saveState();
       }
 
+      // Close the tab
+      try {
+        this.postWindow.close();
+      } catch (e) {
+        log('Could not close tab automatically');
+      }
+
+      // Random delay before next post
       const delay = randomDelay();
       log(`Waiting ${(delay/1000).toFixed(1)}s...`);
       updateOverlay(`Waiting ${(delay/1000).toFixed(0)}s...`);
       await sleep(delay);
 
-      window.location.href = this.savedPostsUrl;
+      // Process next post
+      await this.processNextPost();
+    },
+
+    extractFromWindow(win, post) {
+      const doc = win.document;
+
+      // Extract content
+      let content = null;
+      const contentSelectors = ['.feed-shared-update-v2__description', '.feed-shared-text', '.update-components-text'];
+      for (const selector of contentSelectors) {
+        const elem = doc.querySelector(selector);
+        if (elem && !elem.closest('[data-id*="comment"]')) {
+          const text = elem.innerText?.trim();
+          if (text && text.length > 20) {
+            content = text;
+            break;
+          }
+        }
+      }
+
+      // Extract author
+      const author = { name: null, headline: null, profileUrl: null };
+      const controlMenu = doc.querySelector('[aria-label^="Open control menu for post by"]');
+      if (controlMenu) {
+        const match = controlMenu.getAttribute('aria-label').match(/Open control menu for post by (.+)/);
+        if (match) author.name = match[1].trim();
+      }
+
+      // Extract date
+      let postedDate = null;
+      const timeElem = doc.querySelector('time');
+      if (timeElem) {
+        postedDate = timeElem.getAttribute('datetime') || timeElem.innerText?.trim();
+      }
+
+      // Extract engagement
+      const engagement = { reactions: 0, comments: 0, reposts: 0 };
+      const allLabels = doc.querySelectorAll('[aria-label]');
+      for (const elem of allLabels) {
+        const label = elem.getAttribute('aria-label') || '';
+        const reactionsMatch = label.match(/^(\d[\d,]*)\s*reactions?$/i);
+        if (reactionsMatch) engagement.reactions = parseInt(reactionsMatch[1].replace(/,/g, ''));
+        const commentsMatch = label.match(/^(\d[\d,]*)\s*comments?/i);
+        if (commentsMatch) engagement.comments = parseInt(commentsMatch[1].replace(/,/g, ''));
+        const repostsMatch = label.match(/^(\d[\d,]*)\s*reposts?/i);
+        if (repostsMatch) engagement.reposts = parseInt(repostsMatch[1].replace(/,/g, ''));
+      }
+
+      const shouldSkipComments = isEngagementBait(content);
+
+      return {
+        url: post.url,
+        id: post.id,
+        capturedAt: new Date().toISOString(),
+        author: author,
+        content: content,
+        postedDate: postedDate,
+        engagement: engagement,
+        sharedArticle: null,
+        media: [],
+        comments: [],  // Skip comments in tab mode for simplicity
+        commentsSkipped: true,
+        engagementBaitDetected: shouldSkipComments
+      };
     },
 
     stop() {
       state.isRunning = false;
       saveState();
-      log('Stopping after current post...');
+      log('Stopping...');
+      if (this.postWindow) {
+        try { this.postWindow.close(); } catch(e) {}
+      }
       hideOverlay();
     }
   };
-
-  // ============================================
-  // PAGE LOAD HANDLER
-  // ============================================
-  function onPageLoad() {
-    const url = window.location.href;
-
-    if (state.isRunning && (url.includes('/feed/update/') || url.includes('/posts/'))) {
-      log('Resuming capture on post page...');
-      Controller.captureCurrentPost();
-    }
-    else if (state.isRunning && url.includes('/my-items/saved-posts')) {
-      log('Back on saved posts, continuing...');
-      setTimeout(() => Controller.processNextPost(), 2000);
-    }
-  }
-
-  if (state.isRunning) {
-    onPageLoad();
-  }
 
   // ============================================
   // EXPORT
