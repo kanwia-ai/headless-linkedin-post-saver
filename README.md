@@ -125,6 +125,42 @@ Posts are saved as JSON with this structure:
 }
 ```
 
+## Headless Console Script
+
+For users who prefer not to install a browser extension, there's a standalone console script that captures all your saved posts automatically.
+
+### Setup
+
+1. Go to [linkedin.com/my-items/saved-posts/](https://www.linkedin.com/my-items/saved-posts/)
+2. Open DevTools (Cmd+Option+J on Mac, Ctrl+Shift+J on Windows)
+3. Copy and paste the entire contents of `headless/linkedin-saver.js` into the console
+4. Press Enter to load the script
+
+### Commands
+
+```javascript
+LinkedInSaver.start()    // Begin/resume capturing posts
+LinkedInSaver.stop()     // Pause after current post
+LinkedInSaver.progress() // Show capture statistics
+LinkedInSaver.download() // Export captured posts as JSON
+LinkedInSaver.reset()    // Clear all data and start fresh
+```
+
+### How It Works
+
+1. The script scrolls through your saved posts page to load all posts
+2. For each uncaptured post, it navigates to the post page and extracts data
+3. Progress is saved to localStorage, so you can close the tab and resume later
+4. A visual overlay shows capture progress in the top-right corner
+5. Human-like delays (8-15 seconds) between captures to avoid rate limiting
+
+### Features
+
+- **Resumable**: Progress is saved automatically, resume anytime with `start()`
+- **Session limits**: Processes up to 250 posts per session to avoid issues
+- **Engagement bait detection**: Automatically skips comments on low-value posts
+- **Visual progress**: Floating overlay shows current status and capture count
+
 ## Privacy
 
 - All data is stored locally in your browser

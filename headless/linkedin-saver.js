@@ -1,5 +1,20 @@
-// linkedin-saver.js
-// Paste this entire script into browser console on linkedin.com/my-items/saved-posts/
+// linkedin-saver.js v1.0.0
+// Headless console script for capturing saved LinkedIn posts
+//
+// USAGE:
+// 1. Go to linkedin.com/my-items/saved-posts/
+// 2. Open DevTools (Cmd+Option+J on Mac, Ctrl+Shift+J on Windows)
+// 3. Paste this entire script and press Enter
+// 4. Run: LinkedInSaver.start()
+// 5. Let it run (can use other tabs, don't close this one)
+// 6. Run: LinkedInSaver.download() to export JSON
+//
+// COMMANDS:
+// - LinkedInSaver.start()    - Begin/resume capture
+// - LinkedInSaver.stop()     - Pause after current post
+// - LinkedInSaver.progress() - Show capture stats
+// - LinkedInSaver.download() - Export captured posts as JSON
+// - LinkedInSaver.reset()    - Clear all data and start fresh
 
 (function() {
   'use strict';
