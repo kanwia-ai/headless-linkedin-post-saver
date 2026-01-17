@@ -105,6 +105,190 @@
   loadState();
 
   // ============================================
+  // EXTRACTOR
+  // ============================================
+  const Extractor = {
+    extractPost(skipComments = false) {
+      const content = this.extractContent();
+      const shouldSkipComments = skipComments || isEngagementBait(content);
+
+      const post = {
+        url: window.location.href,
+        id: this.getPostId(),
+        capturedAt: new Date().toISOString(),
+        author: this.extractAuthor(),
+        content: content,
+        postedDate: this.extractDate(),
+        engagement: this.extractEngagement(),
+        sharedArticle: this.extractSharedArticle(),
+        media: this.extractMedia(),
+        comments: shouldSkipComments ? [] : this.extractComments(),
+        commentsSkipped: shouldSkipComments,
+        engagementBaitDetected: isEngagementBait(content)
+      };
+
+      return post;
+    },
+
+    getPostId() {
+      const url = window.location.href;
+      const postsMatch = url.match(/\/posts\/([^/?]+)/);
+      if (postsMatch) return postsMatch[1];
+
+      const activityMatch = url.match(/activity[:%3A](\d+)/);
+      if (activityMatch) return activityMatch[1];
+
+      const urnElement = document.querySelector('[data-urn*="activity"]');
+      if (urnElement) {
+        const urn = urnElement.getAttribute('data-urn');
+        const match = urn.match(/activity:(\d+)/);
+        if (match) return match[1];
+      }
+
+      return Date.now().toString();
+    },
+
+    extractAuthor() {
+      const author = { name: null, headline: null, profileUrl: null };
+
+      const controlMenu = document.querySelector('[aria-label^="Open control menu for post by"]');
+      if (controlMenu) {
+        const label = controlMenu.getAttribute('aria-label');
+        const match = label.match(/Open control menu for post by (.+)/);
+        if (match) author.name = match[1].trim();
+      }
+
+      if (!author.name || !author.headline) {
+        const viewLinks = document.querySelectorAll('[aria-label^="View:"]');
+        for (const elem of viewLinks) {
+          if (elem.closest('[data-id*="comment"]')) continue;
+          const label = elem.getAttribute('aria-label');
+          const match = label.match(/View:\s*([^•]+?)(?:\s*Premium)?\s*•\s*(?:Following\s*|1st\s*|2nd\s*|3rd\s*)?(.+)/);
+          if (match) {
+            if (!author.name) author.name = match[1].trim();
+            author.headline = match[2].trim();
+            const href = elem.getAttribute('href');
+            if (href && href.includes('/in/')) {
+              author.profileUrl = href.startsWith('http') ? href.split('?')[0] : 'https://www.linkedin.com' + href.split('?')[0];
+            }
+            break;
+          }
+        }
+      }
+
+      return author;
+    },
+
+    extractContent() {
+      const selectors = ['.feed-shared-update-v2__description', '.feed-shared-text', '.update-components-text'];
+      for (const selector of selectors) {
+        const elements = document.querySelectorAll(selector);
+        for (const elem of elements) {
+          if (elem.closest('[data-id*="comment"]')) continue;
+          if (elem.closest('.comments-comment-item')) continue;
+          const text = elem.innerText?.trim();
+          if (text && text.length > 20) return text;
+        }
+      }
+      return null;
+    },
+
+    extractDate() {
+      const timeElem = document.querySelector('time');
+      if (timeElem) {
+        const datetime = timeElem.getAttribute('datetime');
+        if (datetime) return datetime;
+        const text = timeElem.innerText?.trim();
+        if (text) return text;
+      }
+      return null;
+    },
+
+    extractEngagement() {
+      const engagement = { reactions: 0, comments: 0, reposts: 0 };
+      const allElements = document.querySelectorAll('[aria-label]');
+      for (const elem of allElements) {
+        const label = elem.getAttribute('aria-label') || '';
+        const reactionsMatch = label.match(/^(\d[\d,]*)\s*reactions?$/i);
+        if (reactionsMatch) engagement.reactions = parseInt(reactionsMatch[1].replace(/,/g, ''));
+        const commentsMatch = label.match(/^(\d[\d,]*)\s*comments?/i);
+        if (commentsMatch) engagement.comments = parseInt(commentsMatch[1].replace(/,/g, ''));
+        const repostsMatch = label.match(/^(\d[\d,]*)\s*reposts?/i);
+        if (repostsMatch) engagement.reposts = parseInt(repostsMatch[1].replace(/,/g, ''));
+      }
+      return engagement;
+    },
+
+    extractSharedArticle() {
+      const articleElem = document.querySelector('[aria-label^="Open article:"]');
+      if (!articleElem) return null;
+      const label = articleElem.getAttribute('aria-label');
+      const href = articleElem.getAttribute('href');
+      const match = label.match(/Open article:\s*(.+?)(?:\s+by\s+([^,]+))?(?:,\s*graphic)?$/);
+      if (match) {
+        return { title: match[1].trim(), domain: match[2]?.trim() || null, url: href || null };
+      }
+      return null;
+    },
+
+    extractMedia() {
+      const media = [];
+      const seenUrls = new Set();
+
+      const images = document.querySelectorAll('img[src*="feedshare-shrink"], img[src*="dms/image"]');
+      for (const img of images) {
+        const src = img.getAttribute('src');
+        if (!src || src.includes('profile-displayphoto') || seenUrls.has(src)) continue;
+        seenUrls.add(src);
+        media.push({ type: 'image', url: src, alt: img.getAttribute('alt') || null });
+      }
+
+      const videoSources = document.querySelectorAll('video source');
+      for (const source of videoSources) {
+        const src = source.getAttribute('src');
+        if (src && !seenUrls.has(src)) {
+          seenUrls.add(src);
+          media.push({ type: 'video', url: src });
+        }
+      }
+
+      return media;
+    },
+
+    extractComments() {
+      const comments = [];
+      const commentElements = document.querySelectorAll('[data-id*="urn:li:comment"]');
+
+      for (const elem of commentElements) {
+        const comment = { id: elem.getAttribute('data-id'), author: null, authorHeadline: null, content: null, reactions: 0 };
+
+        const authorLink = elem.querySelector('[aria-label^="View:"]');
+        if (authorLink) {
+          const label = authorLink.getAttribute('aria-label');
+          const match = label.match(/View:\s*([^•]+?)(?:\s*Premium)?\s*•\s*(?:\d+(?:st|nd|rd|th)\s*)?(.+)/);
+          if (match) {
+            comment.author = match[1].trim();
+            comment.authorHeadline = match[2].trim();
+          }
+        }
+
+        const contentDiv = elem.querySelector('.update-components-text');
+        if (contentDiv) comment.content = contentDiv.innerText?.trim();
+
+        const reactionsElem = elem.querySelector('[aria-label*="Reaction"][aria-label*="comment"]');
+        if (reactionsElem) {
+          const match = reactionsElem.getAttribute('aria-label').match(/(\d+)\s*Reaction/i);
+          if (match) comment.reactions = parseInt(match[1]);
+        }
+
+        if (comment.author || comment.content) comments.push(comment);
+      }
+
+      return comments;
+    }
+  };
+
+  // ============================================
   // EXPORTS (attach to window for console access)
   // ============================================
   window.LinkedInSaver = {
