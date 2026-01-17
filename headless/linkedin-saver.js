@@ -358,15 +358,145 @@
   };
 
   // ============================================
+  // CONTROLLER
+  // ============================================
+  const Controller = {
+    savedPostsUrl: 'https://www.linkedin.com/my-items/saved-posts/',
+    postsToProcess: [],
+
+    async start() {
+      if (state.isRunning) {
+        log('Already running!');
+        return;
+      }
+
+      if (!window.location.href.includes('/my-items/saved-posts')) {
+        log('ERROR: Please navigate to linkedin.com/my-items/saved-posts/ first');
+        return;
+      }
+
+      state.isRunning = true;
+      state.sessionCount = 0;
+      log('Starting capture...');
+
+      const allPosts = await Scanner.scrollToLoadMore();
+
+      this.postsToProcess = Scanner.getUncapturedPosts(allPosts);
+      log(`Found ${this.postsToProcess.length} uncaptured posts (${state.capturedPostIds.size} already captured)`);
+
+      if (this.postsToProcess.length === 0) {
+        log('All posts already captured!');
+        state.isRunning = false;
+        return;
+      }
+
+      await this.processNextPost();
+    },
+
+    async processNextPost() {
+      if (!state.isRunning) {
+        log('Stopped.');
+        return;
+      }
+
+      if (state.sessionCount >= CONFIG.POSTS_PER_SESSION) {
+        log(`Session limit reached (${CONFIG.POSTS_PER_SESSION} posts). Run LinkedInSaver.start() again to continue.`);
+        state.isRunning = false;
+        saveState();
+        return;
+      }
+
+      if (this.postsToProcess.length === 0) {
+        log('All posts captured!');
+        state.isRunning = false;
+        saveState();
+        return;
+      }
+
+      const post = this.postsToProcess.shift();
+      state.sessionCount++;
+
+      log(`Processing ${state.sessionCount}/${Math.min(this.postsToProcess.length + state.sessionCount, CONFIG.POSTS_PER_SESSION)}: ${post.id}`);
+
+      window.location.href = post.url;
+    },
+
+    async captureCurrentPost() {
+      await sleep(2000);
+
+      const url = window.location.href;
+      if (!url.includes('/feed/update/') && !url.includes('/posts/')) {
+        log('Not on a post page, returning to saved posts...');
+        window.location.href = this.savedPostsUrl;
+        return;
+      }
+
+      try {
+        const postData = Extractor.extractPost();
+
+        if (postData.content || postData.author.name) {
+          state.posts.push(postData);
+          state.capturedPostIds.add(postData.id);
+
+          const commentInfo = postData.commentsSkipped
+            ? 'comments skipped - engagement bait'
+            : `${postData.comments.length} comments`;
+          log(`Captured: "${postData.content?.substring(0, 50)}..." (${commentInfo})`);
+        } else {
+          log(`Could not extract post content, skipping`);
+        }
+
+        saveState();
+
+      } catch (e) {
+        log(`Error extracting post: ${e.message}`);
+      }
+
+      const delay = randomDelay();
+      log(`Waiting ${(delay/1000).toFixed(1)}s...`);
+      await sleep(delay);
+
+      window.location.href = this.savedPostsUrl;
+    },
+
+    stop() {
+      state.isRunning = false;
+      saveState();
+      log('Stopping after current post...');
+    }
+  };
+
+  // ============================================
+  // PAGE LOAD HANDLER
+  // ============================================
+  function onPageLoad() {
+    const url = window.location.href;
+
+    if (state.isRunning && (url.includes('/feed/update/') || url.includes('/posts/'))) {
+      log('Resuming capture on post page...');
+      Controller.captureCurrentPost();
+    }
+    else if (state.isRunning && url.includes('/my-items/saved-posts')) {
+      log('Back on saved posts, continuing...');
+      setTimeout(() => Controller.processNextPost(), 2000);
+    }
+  }
+
+  if (state.isRunning) {
+    onPageLoad();
+  }
+
+  // ============================================
   // EXPORTS (attach to window for console access)
   // ============================================
   window.LinkedInSaver = {
-    start: () => log('startCapture not yet implemented'),
-    stop: () => log('stopCapture not yet implemented'),
+    start: () => Controller.start(),
+    stop: () => Controller.stop(),
     progress: () => {
       log(`Captured: ${state.posts.length} posts`);
       log(`Unique IDs: ${state.capturedPostIds.size}`);
-      return { posts: state.posts.length, ids: state.capturedPostIds.size };
+      log(`Running: ${state.isRunning}`);
+      return { posts: state.posts.length, ids: state.capturedPostIds.size, running: state.isRunning };
     },
     reset: resetState,
     download: () => log('downloadPosts not yet implemented'),
